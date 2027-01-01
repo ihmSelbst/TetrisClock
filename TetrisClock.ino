@@ -40,6 +40,7 @@
 // V17: install the matching TetrisMatrixDraw.cpp/.h from this package.
 // The library assigns different colours to stones sharing an edge.
 #include "TetrisMatrixDraw.h"
+#include "ClockDrop.h"
 // https://github.com/toblum/TetrisAnimation
 
 #include <ezTime.h>
@@ -92,7 +93,7 @@
 
 // Standard-MQTT-Basistopic, aenderbar in der WebGUI.
 #define MQTT_DEFAULT_BASE "ihmSelbst/tetrisuhr"
-#define FW_SEMVER "2.9.3"
+#define FW_SEMVER "3.0.0"
 
 // Laufzeit-Einstellungen (WebGUI / MQTT), persistiert in NVS.
 // Die Werte hier sind nur die Vorgaben fuer den allerersten Start.
@@ -118,6 +119,12 @@ const unsigned long TZ_RETRY_MS = 600000UL; // 10 Minuten
 #define MODE_INVADERS 3
 #define MODE_NIXIE 4
 #define MODE_SPLITFLAP 5
+#define MODE_CLASSIC 6
+#define MODE_NEG 7
+#define MODE_POS 8
+#define MODE_RETRO 9
+#define MODE_COUNT 10
+bool dynamicFall = false;
 int displayMode = MODE_TETRIS;
 
 // LED brightness, 10-255 (0 would be unreadable/looks "broken").
@@ -225,7 +232,7 @@ uint16_t doorbellDoneSec = 8;
 
 // Firmware-Kennung - wird als ALLERERSTE Zeile im Serial Monitor
 // ausgegeben. So sieht man sofort, ob wirklich diese Version geflasht wurde.
-#define FW_VERSION "2026-09-24 v" FW_SEMVER " FINAL ohne Auris / Lauftext FIX"
+#define FW_VERSION "TetrisClock v" FW_SEMVER
 
 // Bildwiederholung (displayTask, Core 1, Prio 5) und Zeichnen
 // (animationTask, Core 0, Prio 1) laufen in eigenen FreeRTOS-Tasks,
@@ -900,10 +907,74 @@ void drawSplitFlapFace() {
   }
   display.showBuffer();
 }
+ClockDrop dropFace;
+const uint16_t facePalette[]={0xff35,0xffff,0xf904,0x07e4,0x24ff,0xffe0,0xfc40,0x07ff,0xb21f,0x9fe0};
+const char *const faceColors[]={"Warmweiss","Weiss","Rot","Gruen","Blau","Gelb","Orange","Tuerkis","Violett","Retro-Gruen"};
+uint8_t faceTint[4]={0,7,9,3};
+
+void drawClockCell(int x,int y,int ink,bool flash) {
+  uint16_t c=flash?0xffff:displayMode==MODE_TETRIS?facePalette[ink+1]:facePalette[faceTint[3]];
+  display.fillRect(x,y,3,3,c);
+  if(displayMode==MODE_RETRO) display.drawPixel(x+1,y+1,(c&0xf7de)>>1);
+  else display.drawPixel(x,y,0xffff);
+}
+
+void drawExtraFace(){
+  if(lastDisplayedTime.length()!=5) return;
+  const char digits[]={lastDisplayedTime[0],lastDisplayedTime[1],lastDisplayedTime[3],lastDisplayedTime[4]};
+  const int left[]={2,16,36,50};
+  const bool blocks=displayMode==MODE_RETRO || displayMode==MODE_TETRIS;
+  const bool positive=displayMode==MODE_POS;
+  uint16_t tint=displayMode==MODE_TETRIS?0xffff:facePalette[faceTint[displayMode-MODE_CLASSIC]];
+  uint16_t bg=positive?((tint&0xe79c)>>2):0;
+  uint16_t fg=positive?0:tint;
+  uint16_t ghost=positive?((tint&0xc718)>>3):displayMode==MODE_NEG?((tint&0xc718)>>3):0;
+  display.fillScreen(bg);
+  if(blocks){
+    dropFace.request(digits,forceRefresh);
+    static unsigned phase=0;
+    phase+=dropFace.speed*minFallPct;
+    while(phase>=100){dropFace.step();phase-=100;}
+    for(int d=0;d<4;d++) for(int r=0;r<7;r++) for(int i=0;i<4;i++){
+      int ink=dropFace.board[d][r][i];
+      if(ink) drawClockCell(left[d]+3*i,5+r*3,ink,d==dropFace.lane && dropFace.flash && r==dropFace.ty);
+    }
+    for(int n=0;n<16;n++) if(dropFace.piece&(1<<n)){
+      int y=5+3*(dropFace.y+n/4);
+      if(y>=0) drawClockCell(left[dropFace.lane]+3*(dropFace.x+n%4),y,dropFace.ink,false);
+    }
+  } else {
+    static const uint8_t seg[]={63,6,91,79,102,109,125,7,127,111};
+    static const uint8_t xy[][2]={{2,0},{9,2},{9,12},{2,20},{0,12},{0,2},{2,10}};
+    for(int d=0;d<4;d++){
+      if(digits[d]<'0'||digits[d]>'9') continue;
+      for(int k=0;k<7;k++){
+        uint16_t c=(seg[digits[d]-'0']&(1<<k))?fg:ghost;
+        int x=left[d]+xy[k][0],y=4+xy[k][1];
+        bool horiz=k==0||k==3||k==6;
+        display.fillRoundRect(x,y,horiz?8:3,horiz?3:9,1,c);
+      }
+    }
+  }
+  if(showColon){
+    display.fillRect(31,11,2,2,fg);
+    display.fillRect(31,19,2,2,fg);
+  }
+  if(twelveHourFormat && lastDisplayedAmPm.length()){
+    // Compact A/P in the free space above the colon.
+    bool am=lastDisplayedAmPm[0]=='A';
+    display.drawFastVLine(30,2,5,fg);
+    display.drawFastHLine(30,2,4,fg);
+    display.drawFastHLine(30,4,4,fg);
+    display.drawFastVLine(33,2,am?5:3,fg);
+  }
+  display.showBuffer();
+}
 
 // Setzt alle Zustaende der Zifferblaetter zurueck (Moduswechsel, 12/24h,
 // Zeitzone). Aufruf nur unter DISPLAY_LOCK.
 void resetFaceState() {
+  dropFace.ready=false;
   lastDisplayedTime = "";
   lastDisplayedAmPm = "";
   finishedAnimating = false;
@@ -1229,6 +1300,8 @@ void animationHandler()
     drawNixieFace();
   } else if (displayMode == MODE_SPLITFLAP) {
     drawSplitFlapFace();
+  } else if (displayMode >= MODE_CLASSIC || (displayMode == MODE_TETRIS && dynamicFall)) {
+    drawExtraFace();
   } else {
     // MODE_TETRIS - mit Double Buffer wird jeder Frame komplett neu
     // gezeichnet (auch der Doppelpunkt), das ist flackerfrei.
@@ -1362,10 +1435,14 @@ void checkWifiStatus() {
 void loadSettings() {
   preferences.begin("tetrisclock", true); // read-only
   twelveHourFormat = preferences.getBool("h12", false);
+  dynamicFall = preferences.getBool("dynFall",false);
+  if(preferences.getBytesLength("faceTint")==sizeof(faceTint))
+    preferences.getBytes("faceTint",faceTint,sizeof(faceTint));
+  for(auto &c:faceTint) if(c>=10) c=0;
   forceRefresh = preferences.getBool("forceRefresh", true);
   timezoneString = preferences.getString("tz", DEFAULT_TIMEZONE);
   displayMode = preferences.getInt("mode", MODE_TETRIS);
-  if (displayMode < MODE_TETRIS || displayMode > MODE_SPLITFLAP) displayMode = MODE_TETRIS;
+  if (displayMode < MODE_TETRIS || displayMode > MODE_RETRO) displayMode = MODE_TETRIS;
   displayBrightness = preferences.getUChar("brightness", 90);
   minFallPct = preferences.getInt("minFall", 50);
   nightEnabled = preferences.getBool("nightOn", false);
@@ -1455,6 +1532,8 @@ void loadSettings() {
 void saveSettings() {
   preferences.begin("tetrisclock", false); // read-write
   preferences.putBool("h12", twelveHourFormat);
+  preferences.putBool("dynFall",dynamicFall);
+  preferences.putBytes("faceTint",faceTint,sizeof(faceTint));
   preferences.putBool("forceRefresh", forceRefresh);
   preferences.putString("tz", timezoneString);
   preferences.putInt("mode", displayMode);
@@ -2259,10 +2338,10 @@ const char* mqttStatusText() {
   return mqttClient.connected() ? "verbunden" : "getrennt";
 }
 
-const char* const TETRIS_MODE_NAMES[6] = {"Tetris", "Mario", "Matrix-Regen", "Space Invaders", "Nixie", "Split-Flap"};
-String modeName(uint8_t m) { return (m < 6) ? String(TETRIS_MODE_NAMES[m]) : String(TETRIS_MODE_NAMES[0]); }
+const char* const TETRIS_MODE_NAMES[MODE_COUNT] = {"Tetris", "Mario", "Matrix-Regen", "Space Invaders", "Nixie", "Split-Flap", "Klassisch", "LCD negativ", "LCD positiv", "Retro-Fallblock"};
+String modeName(uint8_t m) { return (m < MODE_COUNT) ? String(TETRIS_MODE_NAMES[m]) : String(TETRIS_MODE_NAMES[0]); }
 int modeByName(const String &v) {
-  for (uint8_t i = 0; i < 6; i++) if (v.equalsIgnoreCase(TETRIS_MODE_NAMES[i])) return i;
+  for (uint8_t i = 0; i < MODE_COUNT; i++) if (v.equalsIgnoreCase(TETRIS_MODE_NAMES[i])) return i;
   return -1;
 }
 
@@ -2415,11 +2494,12 @@ void mqttPublishDiscovery() {
   String b = mqttBase, d = haDeviceTetris();
   String avail = ",\"availability_topic\":\"" + b + "/status\"," + d + "}";
   String modeOptions = "[";
-  for (uint8_t i = 0; i < 6; i++) { if (i) modeOptions += ","; modeOptions += "\"" + String(TETRIS_MODE_NAMES[i]) + "\""; }
+  for (uint8_t i = 0; i < MODE_COUNT; i++) { if (i) modeOptions += ","; modeOptions += "\"" + String(TETRIS_MODE_NAMES[i]) + "\""; }
   modeOptions += "]";
   publishHaConfigT("select", "mode", "{\"name\":\"Anzeigemodus\",\"unique_id\":\"tetrisuhr_mode\",\"command_topic\":\"" + b + "/mode/set\",\"state_topic\":\"" + b + "/mode/state\",\"options\":" + modeOptions + avail);
   publishHaConfigT("number", "brightness", "{\"name\":\"Helligkeit\",\"unique_id\":\"tetrisuhr_brightness\",\"command_topic\":\"" + b + "/brightness/set\",\"state_topic\":\"" + b + "/brightness/state\",\"min\":10,\"max\":255,\"mode\":\"slider\"" + avail);
   publishHaConfigT("switch", "h12", "{\"name\":\"12-Stunden-Format\",\"unique_id\":\"tetrisuhr_h12\",\"command_topic\":\"" + b + "/h12/set\",\"state_topic\":\"" + b + "/h12/state\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\"" + avail);
+  publishHaConfigT("switch", "dyn_fall", "{\"name\":\"Tetris dynamischer Fall\",\"unique_id\":\"tetrisuhr_dyn_fall\",\"command_topic\":\"" + b + "/dyn_fall/set\",\"state_topic\":\"" + b + "/dyn_fall/state\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\"" + avail);
   publishHaConfigT("switch", "night", "{\"name\":\"Nachtabsenkung\",\"unique_id\":\"tetrisuhr_night\",\"command_topic\":\"" + b + "/night/set\",\"state_topic\":\"" + b + "/night/state\",\"payload_on\":\"ON\",\"payload_off\":\"OFF\"" + avail);
   publishHaConfigT("text", "timezone", "{\"name\":\"Zeitzone\",\"unique_id\":\"tetrisuhr_timezone\",\"command_topic\":\"" + b + "/timezone/set\",\"state_topic\":\"" + b + "/timezone/state\"" + avail);
   publishHaConfigT("button", "washer", "{\"name\":\"Waschmaschine fertig\",\"unique_id\":\"tetrisuhr_washer\",\"command_topic\":\"" + b + "/washer/set\",\"payload_press\":\"PRESS\",\"icon\":\"mdi:washing-machine\"" + avail);
@@ -2483,6 +2563,7 @@ void mqttPublishState() {
   mqttPublish(mqttTopic("mode/state"), modeName(displayMode));
   mqttPublish(mqttTopic("brightness/state"), String(displayBrightness));
   mqttPublish(mqttTopic("h12/state"), twelveHourFormat ? "ON" : "OFF");
+  mqttPublish(mqttTopic("dyn_fall/state"), dynamicFall ? "ON" : "OFF");
   mqttPublish(mqttTopic("night/state"), nightEnabled ? "ON" : "OFF");
   mqttPublish(mqttTopic("timezone/state"), timezoneString);
   mqttPublish(mqttTopic("washer/done_duration/state"), String(washerDoneSec));
@@ -2526,6 +2607,16 @@ void mqttCallback(String &topicIn, String &payloadIn) {
     DISPLAY_UNLOCK();
     saveSettings();
     mqttPublish(mqttTopic("brightness/state"), String(displayBrightness));
+  } else if (s == "dyn_fall/set") {
+    DISPLAY_LOCK();
+    if (on != dynamicFall) {
+      dynamicFall = on;
+      resetFaceState();
+      if (!suppressAnimation) setMatrixTime();
+    }
+    DISPLAY_UNLOCK();
+    saveSettings();
+    mqttPublish(mqttTopic("dyn_fall/state"), dynamicFall ? "ON" : "OFF");
   } else if (s == "h12/set") {
     DISPLAY_LOCK();
     if (on != twelveHourFormat) {
@@ -2774,7 +2865,7 @@ void mqttLoop() {
   if (ok) {
     mqttRetryDelayMs = 5000;
     static const char* const subs[] = {
-      "mode/set", "brightness/set", "h12/set", "night/set", "timezone/set",
+      "mode/set", "brightness/set", "dyn_fall/set", "h12/set", "night/set", "timezone/set",
       "force_refresh/set", "min_fall/set",
       "night/start/set", "night/end/set", "night/brightness/set", "night/fade/set",
       "scroll/text/set", "scroll/speed/set", "scroll/repeats/set", "scroll/color/set",
@@ -2896,7 +2987,7 @@ void handleRoot() {
 
   html += F("<fieldset><legend>Anzeige</legend>");
   html += F("<label>Modus<br><select name=\"mode\" onchange=\"quickSet('mode',this.value)\">");
-  for (uint8_t m = 0; m < 6; m++) {
+  for (uint8_t m = 0; m < MODE_COUNT; m++) {
     html += F("<option value=\"");
     html += String(m);
     html += "\"";
@@ -2906,6 +2997,18 @@ void handleRoot() {
     html += F("</option>");
   }
   html += F("</select></label>");
+  html += F("<label><input type='checkbox' name='dynFall' onchange=\"quickSet('dynFall',this.checked?1:0)\"");
+  if(dynamicFall) html += F(" checked");
+  html += F("> Tetris mit dynamischem Fall und Reihenabbau</label>");
+  for(int d=0;d<4;d++){
+    html += "<label>Farbe " + modeName(MODE_CLASSIC+d) + "<select name='tint"+String(d)+"'>";
+    for(int k=0;k<10;k++){
+      html += "<option value='"+String(k)+"'";
+      if(faceTint[d]==k) html += F(" selected");
+      html += ">"+String(faceColors[k])+"</option>";
+    }
+    html += F("</select></label>");
+  }
 
   html += F("<label>Helligkeit (10-255)<br><input type=\"range\" min=\"10\" max=\"255\" name=\"brightness\" value=\"");
   html += String(displayBrightness);
@@ -3022,7 +3125,7 @@ void handleSave() {
   int newMode = displayMode;
   if (server.hasArg("mode")) {
     int m = server.arg("mode").toInt();
-    if (m >= MODE_TETRIS && m <= MODE_SPLITFLAP) newMode = m;
+    if (m >= MODE_TETRIS && m <= MODE_RETRO) newMode = m;
   }
   uint8_t newBrightness = displayBrightness;
   if (server.hasArg("brightness"))
@@ -3071,6 +3174,14 @@ void handleSave() {
   DISPLAY_LOCK();
   bool timeFormatChanged = (newH12 != twelveHourFormat);
   bool modeChanged = (newMode != displayMode);
+  if(dynamicFall!=server.hasArg("dynFall")) {dynamicFall=!dynamicFall; modeChanged=true;}
+  for(int d=0;d<4;d++){
+    String key="tint"+String(d);
+    if(server.hasArg(key)){
+      int k=server.arg(key).toInt();
+      if(k>=0 && k<10) faceTint[d]=k;
+    }
+  }
   bool timezoneChanged = (newTz != timezoneString);
   twelveHourFormat = newH12;
   forceRefresh = newForce;
@@ -3134,7 +3245,7 @@ void handleQuickSet() {
   DISPLAY_LOCK();
   if (server.hasArg("mode")) {
     int m = server.arg("mode").toInt();
-    if (m >= MODE_TETRIS && m <= MODE_SPLITFLAP && m != displayMode) {
+    if (m >= MODE_TETRIS && m <= MODE_RETRO && m != displayMode) {
       displayMode = m;
       resetFaceState();
       changed = true;
@@ -3143,6 +3254,10 @@ void handleQuickSet() {
   if (server.hasArg("brightness")) {
     uint8_t b = (uint8_t)constrain(server.arg("brightness").toInt(), 10, 255);
     if (b != displayBrightness) { displayBrightness = b; changed = true; }
+  }
+  if(server.hasArg("dynFall")){
+    bool v=server.arg("dynFall")=="1";
+    if(v!=dynamicFall){dynamicFall=v;resetFaceState();changed=true;}
   }
   if (server.hasArg("h12")) {
     bool v = server.arg("h12") == "1";
@@ -3174,6 +3289,7 @@ void handleState() {
   j += ",\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0);
   j += ",\"mqttStatus\":\"" + String(mqttStatusText()) + "\"";
   j += ",\"mode\":\"" + modeName(displayMode) + "\"";
+  j += String(",\"dynamicFall\":") + (dynamicFall?"true":"false");
   j += ",\"brightness\":" + String(displayBrightness);
   j += ",\"overlay\":\"" + overlayText + "\"";
   j += ",\"heap\":" + String(ESP.getFreeHeap());

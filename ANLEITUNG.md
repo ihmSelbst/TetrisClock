@@ -1,4 +1,4 @@
-# TetrisClock 2.9.3 – Aufbau und Bedienung
+# TetrisClock 3.0.0 – Aufbau und Bedienung
 
 [Projektübersicht](README.md) · [Firmware](TetrisClock.ino)
 
@@ -22,7 +22,7 @@ Die Tabelle zeigt die Softwarebelegung. Für die Verbindungen der RGB-Datenleitu
 1. Auf GitHub **Code → Download ZIP** wählen. Das Archiv entpacken und den Ordner mit der INO-Datei in **TetrisClock** umbenennen.
 2. In der Arduino IDE über die Boardverwaltung **esp32 von Espressif Systems 2.0.17** installieren. Diese Version nennt der Sketch als Entwicklungsbasis.
 3. Über die Bibliotheksverwaltung PxMatrix, Adafruit GFX, ezTime, WiFiManager von tzapu, MQTT von 256dpi und WireGuard-ESP32-Arduino 0.1.5 von ciniml installieren. Auch bei deaktiviertem VPN wird die WireGuard-Bibliothek zum Kompilieren benötigt.
-4. TetrisClock.ino öffnen. TetrisMatrixDraw.cpp, TetrisMatrixDraw.h, TetrisLetters.h und TetrisNumbers.h müssen daneben liegen. Die mitgelieferte Variante ordnet benachbarten Steinen unterschiedliche Farben zu.
+4. TetrisClock.ino öffnen. TetrisMatrixDraw.cpp, TetrisMatrixDraw.h, TetrisLetters.h, ClockDrop.h und TetrisNumbers.h müssen daneben liegen. Die mitgelieferte Variante ordnet benachbarten Steinen unterschiedliche Farben zu.
 5. Board und USB-Port wählen. Für spätere Funkupdates eine Partitionierung mit zwei ausreichend großen App-Partitionen verwenden. Erst **Überprüfen**, danach **Hochladen**. Für Startmeldungen den seriellen Monitor auf 115200 Baud stellen.
 
 ## 3. WLAN und Zeit einrichten
@@ -33,7 +33,11 @@ Nach der Einrichtung im Heimnetz [tetrisuhr.local](http://tetrisuhr.local/) öff
 
 ## 4. Anzeige anpassen
 
-Im Webmenü einen Modus auswählen und speichern. Zur Auswahl stehen **Tetris**, **Mario**, **Matrix-Regen**, **Space Invaders**, **Nixie** und **Split-Flap**. Für Tetris lassen sich die Mindestfallgeschwindigkeit und der vollständige Neuaufbau aller Ziffern pro Minute einstellen.
+Im Webmenü einen Modus auswählen und speichern. Zur Auswahl stehen **Tetris**, **Mario**, **Matrix-Regen**, **Space Invaders**, **Nixie**, **Split-Flap**, **Klassisch**, **LCD negativ**, **LCD positiv** und **Retro-Fallblock**. Für Tetris lassen sich die Mindestfallgeschwindigkeit und der vollständige Neuaufbau aller Ziffern pro Minute einstellen.
+
+Unter **Anzeige** schaltet **Tetris mit dynamischem Fall und Reihenabbau** zwischen der bisherigen Animation (Standard) und einem mehrfarbigen Blockraster um. Derselbe Schalter ist über MQTT Discovery verfügbar. Retro-Fallblock verwendet diese neue Bewegung immer und zeichnet einfarbige Steine mit dunkler Mitte. Die Steine füllen störende Reihen auf, löschen sie und bauen die neue Ziffer von unten her auf. Bei mehreren Änderungen beschleunigt die Uhr. Der vollständige Neuaufbau startet bei jedem Minutenwechsel mit leeren Feldern.
+
+**Klassisch** zeigt helle Segmente auf Schwarz. **LCD negativ** zeigt zusätzlich schwache inaktive Segmente. **LCD positiv** stellt dunkle Ziffern auf farbigem Grund dar. Für jede der vier neuen Ansichten im Webmenü eine der zehn Farben wählen und speichern. Im 12-Stunden-Format steht A oder P über dem Doppelpunkt.
 
 | Einstellung | Bereich |
 | --- | --- |
@@ -92,7 +96,8 @@ Die folgenden Pfade jeweils an das Basistopic mit einem Schrägstrich anhängen.
 
 | Pfad | Beispiel oder Werte |
 | --- | --- |
-| mode/set | Tetris, Mario, Matrix-Regen, Space Invaders, Nixie, Split-Flap |
+| mode/set | Tetris, Mario, Matrix-Regen, Space Invaders, Nixie, Split-Flap, Klassisch, LCD negativ, LCD positiv, Retro-Fallblock |
+| dyn_fall/set | ON oder OFF für dynamischen Fall im Modus Tetris |
 | brightness/set | 10–255 |
 | h12/set, force_refresh/set, night/set | ON oder OFF |
 | night/start/set, night/end/set | 0–23 |
@@ -120,7 +125,7 @@ Die Weboberfläche und die Updatefunktionen sind für ein vertrauenswürdiges Ne
 | Uhr im Browser nicht erreichbar | IP-Adresse im Router prüfen, bei mehreren Uhren die IP direkt verwenden. |
 | Uhrzeit falsch | WLAN, DNS, NTP und Zeitzone kontrollieren. |
 | Panel dunkel oder verschobene Zeilen | Versorgung, gemeinsame Masse, Eingangsseite, Scanrate und Pinbelegung prüfen. |
-| Kompilierung scheitert | Core-Version, WireGuard-Version, MQTT-Bibliothek von 256dpi und die vier lokalen Dateien prüfen. |
+| Kompilierung scheitert | Core-Version, WireGuard-Version, MQTT-Bibliothek von 256dpi und die fünf lokalen Dateien prüfen. |
 | Keine MQTT-Entitäten | Broker, Berechtigungen und eindeutiges Basistopic prüfen, dann Discovery erneut senden. |
 | Laufschrift erscheint doppelt | Nach scroll/text/set kein zusätzliches scroll/show senden. |
 | WLAN gewechselt | Falls noch erreichbar, WLAN-Zugangsdaten über das Webmenü zurücksetzen und das Setup wiederholen. |
