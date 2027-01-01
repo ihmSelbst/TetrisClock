@@ -1,4 +1,4 @@
-# TetrisClock 3.0.0
+# TetrisClock 3.0.1
 
 ESP32-Uhr für eine 64 × 32 LED-Matrix mit zehn Ansichten – Tetris, Mario, Matrix-Regen, Space Invaders, Nixie, Split-Flap, Klassisch, LCD negativ, LCD positiv und Retro-Fallblock.
 
@@ -24,7 +24,7 @@ Der Sketch ist für einen **ESP32 und eine RGB-Matrix mit 64 × 32 LEDs und 1/16
 
 Das Beispielpanel ist mit 5 V / 2,5 A angegeben. Das 5-A-Netzteil bietet Reserve. Das Panel über den separaten VH4-Stromanschluss versorgen, den ESP32 über USB. Die Masse beider Geräte verbinden. Für den Panelstrom ausreichend belastbare Leitungen und Steckverbinder verwenden. Den Strom für das Panel weder über den ESP32 noch über dünne Signaljumper führen. Vor dem Einschalten Polung und Spannung prüfen.
 
-### Verdrahtung für Firmware 3.0.0
+### Verdrahtung für Firmware 3.0.1
 
 Im ausgeschalteten Zustand verkabeln. Die folgenden Tabellen gelten für ein HUB75-Panel mit **R1 links oben am Eingang** und der üblichen ESP32-Konfiguration von [PxMatrix](https://github.com/2dom/PxMatrix#readme). Maßgeblich ist die Beschriftung der Platine.
 
@@ -72,3 +72,7 @@ Der Sketch baut auf der Tetris-Uhr von Brian Lough auf. Die lokalen TetrisMatrix
 ## Bedienungsanleitung
 
 Die [Dokumentation](ANLEITUNG.md) beschreibt den Aufbau, die Ersteinrichtung, die Bedienung und die Fehlersuche. Sie enthält eine MQTT-Referenz und ein kopierbares Beispiel für Home Assistant.
+
+### Retro-Fallblock (3.0.1)
+
+Die Vorlage ist die von Kai Tholen im Home-Assistant-Forum vorgestellte Wanduhr (bereitgestellte YAML `wanduhr-alle-designs8.yaml`). Die Optik entspricht der auf 64 × 32 Pixel halbierten Vorlagengeometrie: 3 × 5 Blockziffern (12 × 20 LEDs), zusammenhängende helle Flächen, ein ruhiger 4 × 4 Pixel großer Doppelpunkt und seitliche, kollisionsgeprüfte Fallwege. Sieben Tetromino-Typen und kleinere Füllformen werden über die einzelnen Bahnen gesteuert. Die 4 × 4 Pixel großen Zellen der 128 × 64-Vorlage werden auf 2 × 2 reduziert; dadurch entfällt die dunklere Innenfläche. Große Minutenwechsel werden beschleunigt.

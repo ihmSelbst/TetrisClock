@@ -93,7 +93,7 @@
 
 // Standard-MQTT-Basistopic, aenderbar in der WebGUI.
 #define MQTT_DEFAULT_BASE "ihmSelbst/tetrisuhr"
-#define FW_SEMVER "3.0.0"
+#define FW_SEMVER "3.0.1"
 
 // Laufzeit-Einstellungen (WebGUI / MQTT), persistiert in NVS.
 // Die Werte hier sind nur die Vorgaben fuer den allerersten Start.
@@ -912,56 +912,88 @@ const uint16_t facePalette[]={0xff35,0xffff,0xf904,0x07e4,0x24ff,0xffe0,0xfc40,0
 const char *const faceColors[]={"Warmweiss","Weiss","Rot","Gruen","Blau","Gelb","Orange","Tuerkis","Violett","Retro-Gruen"};
 uint8_t faceTint[4]={0,7,9,3};
 
-void drawClockCell(int x,int y,int ink,bool flash) {
-  uint16_t c=flash?0xffff:displayMode==MODE_TETRIS?facePalette[ink+1]:facePalette[faceTint[3]];
-  display.fillRect(x,y,3,3,c);
-  if(displayMode==MODE_RETRO) display.drawPixel(x+1,y+1,(c&0xf7de)>>1);
-  else display.drawPixel(x,y,0xffff);
+// Mix RGB565 components independently so LCD ghost segments preserve hue.
+uint16_t clockMixColor(uint16_t a, uint16_t b, uint8_t amount) {
+  uint32_t t=amount, u=255-t;
+  return (((((a>>11)&31)*u+((b>>11)&31)*t+127)/255)<<11)
+       | (((((a>>5)&63)*u+((b>>5)&63)*t+127)/255)<<5)
+       | ((((a&31)*u+(b&31)*t+127)/255));
 }
+int lcdLastMode=-1;
+uint8_t lcdLast[4]={0xff,0xff,0xff,0xff}, lcdPrevious[4]={};
+uint32_t lcdChanged[4]={};
 
 void drawExtraFace(){
   if(lastDisplayedTime.length()!=5) return;
   const char digits[]={lastDisplayedTime[0],lastDisplayedTime[1],lastDisplayedTime[3],lastDisplayedTime[4]};
-  const int left[]={2,16,36,50};
   const bool blocks=displayMode==MODE_RETRO || displayMode==MODE_TETRIS;
   const bool positive=displayMode==MODE_POS;
   uint16_t tint=displayMode==MODE_TETRIS?0xffff:facePalette[faceTint[displayMode-MODE_CLASSIC]];
-  uint16_t bg=positive?((tint&0xe79c)>>2):0;
-  uint16_t fg=positive?0:tint;
-  uint16_t ghost=positive?((tint&0xc718)>>3):displayMode==MODE_NEG?((tint&0xc718)>>3):0;
-  display.fillScreen(bg);
   if(blocks){
-    dropFace.request(digits,forceRefresh);
-    static unsigned phase=0;
-    phase+=dropFace.speed*minFallPct;
-    while(phase>=100){dropFace.step();phase-=100;}
-    for(int d=0;d<4;d++) for(int r=0;r<7;r++) for(int i=0;i<4;i++){
-      int ink=dropFace.board[d][r][i];
-      if(ink) drawClockCell(left[d]+3*i,5+r*3,ink,d==dropFace.lane && dropFace.flash && r==dropFace.ty);
+    display.fillScreen(0);
+    uint32_t now=millis();
+    // Retro uses the exact block font and geometry of the supplied YAML;
+    // the optional Tetris animation shows the same path in multiple colors.
+    dropFace.request(digits,forceRefresh,now,minFallPct);
+    dropFace.step(now);
+    static const uint16_t blockColors[]={0x07ff,0xffe0,0xf81f,0x001f,0xfc40,0x07e0,0xf800};
+    dropFace.render(now,[&](int x,int y,int ink,bool flash){
+      int x0=max(x,0), y0=max(y,0), x1=min(x+ClockDrop::CELL,64), y1=min(y+ClockDrop::CELL,32);
+      if(x0>=x1||y0>=y1) return;
+      uint16_t c=displayMode==MODE_TETRIS?blockColors[(ink-1)%7]:tint;
+      if(flash) c=displayMode==MODE_TETRIS?0xffff:tint;
+      display.fillRect(x0,y0,x1-x0,y1-y0,c);
+    });
+    // Original Fallblock separator is steady, with 4x4 pixel dots.
+    uint16_t dot=clockMixColor(0,tint,191);
+    display.fillRect(30,8,4,4,dot);
+    display.fillRect(30,20,4,4,dot);
+    if(twelveHourFormat && lastDisplayedAmPm.length()){
+      bool am=lastDisplayedAmPm[0]=='A';
+      display.drawFastVLine(30,0,5,tint);
+      display.drawFastHLine(30,0,4,tint);
+      display.drawFastHLine(30,2,4,tint);
+      display.drawFastVLine(33,0,am?5:3,tint);
     }
-    for(int n=0;n<16;n++) if(dropFace.piece&(1<<n)){
-      int y=5+3*(dropFace.y+n/4);
-      if(y>=0) drawClockCell(left[dropFace.lane]+3*(dropFace.x+n%4),y,dropFace.ink,false);
-    }
-  } else {
-    static const uint8_t seg[]={63,6,91,79,102,109,125,7,127,111};
-    static const uint8_t xy[][2]={{2,0},{9,2},{9,12},{2,20},{0,12},{0,2},{2,10}};
-    for(int d=0;d<4;d++){
-      if(digits[d]<'0'||digits[d]>'9') continue;
-      for(int k=0;k<7;k++){
-        uint16_t c=(seg[digits[d]-'0']&(1<<k))?fg:ghost;
-        int x=left[d]+xy[k][0],y=4+xy[k][1];
-        bool horiz=k==0||k==3||k==6;
-        display.fillRoundRect(x,y,horiz?8:3,horiz?3:9,1,c);
-      }
+    display.showBuffer();
+    lcdLastMode=-1;
+    return;
+  }
+
+  // The original 128x64 design uses 2x scaling; these are its
+  // logical 64x32 coordinates after centering and halving.
+  const int left[]={1,16,35,50};
+  static const uint8_t masks[]={63,6,91,79,102,109,125,7,127,111};
+  static const int sx[]={1,10,10,1,0,0,1}, sy[]={0,3,16,26,16,3,13};
+  static const int sw[]={11,3,3,11,3,3,11}, sh[]={3,10,10,3,10,10,3};
+  uint16_t bg=positive?clockMixColor(0,tint,170):0;
+  uint16_t fg=positive?clockMixColor(0,tint,40):tint;
+  display.fillScreen(bg);
+  uint32_t now=millis();
+  bool changedMode=lcdLastMode!=displayMode;
+  lcdLastMode=displayMode;
+  for(int d=0;d<4;d++){
+    uint8_t current=digits[d]>='0'&&digits[d]<='9'?masks[digits[d]-'0']:0;
+    if(changedMode||lcdLast[d]==0xff){lcdLast[d]=lcdPrevious[d]=current;lcdChanged[d]=now;}
+    else if(lcdLast[d]!=current){lcdPrevious[d]=lcdLast[d];lcdLast[d]=current;lcdChanged[d]=now;}
+    uint32_t age=now-lcdChanged[d];
+    for(int k=0;k<7;k++){
+      bool active=current&(1<<k);
+      int level=active?255:displayMode==MODE_CLASSIC?0:46;
+      if(!active&&displayMode!=MODE_CLASSIC&&(lcdPrevious[d]&(1<<k))&&age<300)
+        level+=166*(300-age)/300;
+      if(!level) continue;
+      uint16_t c=clockMixColor(bg,fg,level);
+      int x=left[d]+sx[k],y=2+sy[k],w=sw[k],h=sh[k];
+      if(w>h){display.fillRect(x+1,y,w-2,h,c);display.fillRect(x,y+1,w,1,c);}
+      else{display.fillRect(x,y+1,w,h-2,c);display.fillRect(x+1,y,1,h,c);}
     }
   }
-  if(showColon){
-    display.fillRect(31,11,2,2,fg);
-    display.fillRect(31,19,2,2,fg);
+  if(showColon||displayMode!=MODE_CLASSIC){
+    uint16_t dot=clockMixColor(bg,fg,showColon?255:46);
+    display.fillRect(30,9,3,3,dot);display.fillRect(30,20,3,3,dot);
   }
   if(twelveHourFormat && lastDisplayedAmPm.length()){
-    // Compact A/P in the free space above the colon.
     bool am=lastDisplayedAmPm[0]=='A';
     display.drawFastVLine(30,2,5,fg);
     display.drawFastHLine(30,2,4,fg);
@@ -975,6 +1007,7 @@ void drawExtraFace(){
 // Zeitzone). Aufruf nur unter DISPLAY_LOCK.
 void resetFaceState() {
   dropFace.ready=false;
+  lcdLastMode=-1;
   lastDisplayedTime = "";
   lastDisplayedAmPm = "";
   finishedAnimating = false;

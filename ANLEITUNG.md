@@ -1,4 +1,4 @@
-# TetrisClock 3.0.0 – Aufbau und Bedienung
+# TetrisClock 3.0.1 – Aufbau und Bedienung
 
 [Projektübersicht](README.md) · [Firmware](TetrisClock.ino)
 
@@ -35,7 +35,7 @@ Nach der Einrichtung im Heimnetz [tetrisuhr.local](http://tetrisuhr.local/) öff
 
 Im Webmenü einen Modus auswählen und speichern. Zur Auswahl stehen **Tetris**, **Mario**, **Matrix-Regen**, **Space Invaders**, **Nixie**, **Split-Flap**, **Klassisch**, **LCD negativ**, **LCD positiv** und **Retro-Fallblock**. Für Tetris lassen sich die Mindestfallgeschwindigkeit und der vollständige Neuaufbau aller Ziffern pro Minute einstellen.
 
-Unter **Anzeige** schaltet **Tetris mit dynamischem Fall und Reihenabbau** zwischen der bisherigen Animation (Standard) und einem mehrfarbigen Blockraster um. Derselbe Schalter ist über MQTT Discovery verfügbar. Retro-Fallblock verwendet diese neue Bewegung immer und zeichnet einfarbige Steine mit dunkler Mitte. Die Steine füllen störende Reihen auf, löschen sie und bauen die neue Ziffer von unten her auf. Bei mehreren Änderungen beschleunigt die Uhr. Der vollständige Neuaufbau startet bei jedem Minutenwechsel mit leeren Feldern.
+Unter **Anzeige** schaltet **Tetris mit dynamischem Fall und Reihenabbau** zwischen der bisherigen Animation (Standard) und einem mehrfarbigen Blockraster um. Derselbe Schalter ist über MQTT Discovery verfügbar. Retro-Fallblock verwendet diese neue Bewegung immer und zeichnet einfarbige, fugenlos aneinanderliegende 2×2-Pixel-Blöcke in der originalen 3×5-Blockschrift (je Ziffer 12×20 LEDs). Die Steine füllen störende Reihen auf, löschen sie und bauen die neue Ziffer von unten her auf. Bei mehreren Änderungen beschleunigt die Uhr. Der vollständige Neuaufbau startet bei jedem Minutenwechsel mit leeren Feldern.
 
 **Klassisch** zeigt helle Segmente auf Schwarz. **LCD negativ** zeigt zusätzlich schwache inaktive Segmente. **LCD positiv** stellt dunkle Ziffern auf farbigem Grund dar. Für jede der vier neuen Ansichten im Webmenü eine der zehn Farben wählen und speichern. Im 12-Stunden-Format steht A oder P über dem Doppelpunkt.
 
@@ -131,3 +131,7 @@ Die Weboberfläche und die Updatefunktionen sind für ein vertrauenswürdiges Ne
 | WLAN gewechselt | Falls noch erreichbar, WLAN-Zugangsdaten über das Webmenü zurücksetzen und das Setup wiederholen. |
 
 Diese Anleitung beschreibt die Konfiguration des veröffentlichten Quellcodes. Eine geprüfte Stückliste oder ein vollständiger Verdrahtungsplan für ein bestimmtes Panel liegt nicht bei.
+
+### Retro-Fallblock (3.0.1)
+
+Die Vorlage ist die von Kai Tholen im Home-Assistant-Forum vorgestellte Wanduhr (bereitgestellte YAML `wanduhr-alle-designs8.yaml`). Die Optik entspricht der auf 64 × 32 Pixel halbierten Vorlagengeometrie: 3 × 5 Blockziffern (12 × 20 LEDs), zusammenhängende helle Flächen, ein ruhiger 4 × 4 Pixel großer Doppelpunkt und seitliche, kollisionsgeprüfte Fallwege. Sieben Tetromino-Typen und kleinere Füllformen werden über die einzelnen Bahnen gesteuert. Die 4 × 4 Pixel großen Zellen der 128 × 64-Vorlage werden auf 2 × 2 reduziert; dadurch entfällt die dunklere Innenfläche. Große Minutenwechsel werden beschleunigt.
