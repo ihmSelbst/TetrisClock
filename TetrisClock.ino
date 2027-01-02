@@ -41,6 +41,7 @@
 // The library assigns different colours to stones sharing an edge.
 #include "TetrisMatrixDraw.h"
 #include "ClockDrop.h"
+#include "PanelLayout.h"
 // https://github.com/toblum/TetrisAnimation
 
 #include <ezTime.h>
@@ -93,7 +94,7 @@
 
 // Standard-MQTT-Basistopic, aenderbar in der WebGUI.
 #define MQTT_DEFAULT_BASE "ihmSelbst/tetrisuhr"
-#define FW_SEMVER "3.0.1"
+#define FW_SEMVER "3.0.2"
 
 // Laufzeit-Einstellungen (WebGUI / MQTT), persistiert in NVS.
 // Die Werte hier sind nur die Vorgaben fuer den allerersten Start.
@@ -102,7 +103,7 @@
 bool twelveHourFormat = false;
 
 // true: jede Minute werden alle Ziffern neu aufgebaut.
-bool forceRefresh = true;
+bool forceRefresh = false;
 
 // Zeitzone (tz database), z. B. Europe/Berlin.
 String timezoneString = DEFAULT_TIMEZONE;
@@ -251,7 +252,56 @@ volatile bool animationEnabled = false;
 // Kompakter RGB565-Farbaufbau fuer die Hausgeraete-Animationen.
 #define RGB565(r,g,b) ((uint16_t)((((uint16_t)(r)&0xF8)<<8)|(((uint16_t)(g)&0xFC)<<3)|((uint16_t)(b)>>3)))
 
-PxMATRIX display(64, 32, P_LAT, P_OE, P_A, P_B, P_C, P_D, P_E);
+// Sample both separator pixels at the graphics driver, after composition.
+// PxMatrix::getPixel() is a stub. This reads the drawing commands instead.
+uint8_t panelId=CLOCK_PANEL_DEFAULT;
+class ClockPanel : public Adafruit_GFX {
+  PxMATRIX *matrix=nullptr;
+  PanelLayout layout=panels[CLOCK_PANEL_DEFAULT];
+public:
+  ClockPanel(): Adafruit_GFX(64,32) {}
+  void begin(){
+    layout=panels[panelId];
+    static PxMATRIX hw(layout.width,layout.height,P_LAT,P_OE,P_A,P_B,P_C,P_D,P_E);
+    matrix=&hw;
+    matrix->setPanelsWidth(layout.modules());
+    matrix->begin(layout.scan(),SPI_BUS_CLK,13,SPI_BUS_MISO,SPI_BUS_SS);
+    matrix->clearDisplay(false);
+    matrix->clearDisplay(true);
+  }
+  void setBrightness(uint8_t b){matrix->setBrightness(b);}
+  void display(uint16_t t){matrix->display(t);}
+  void clearDisplay(){matrix->clearDisplay();}
+  void retroCell(int x,int y,uint16_t c,uint16_t shade){
+    int size=2*layout.scale();
+    for(int j=0;j<size;j++) for(int i=0;i<size;i++)
+      matrix->drawPixel(layout.x(x)+i,layout.y(y)+j,
+                        PanelLayout::inset(i,j,size)?shade:c);
+  }
+  int16_t probeX=-1,upper=0,lower=0;
+  uint16_t topColor=0,bottomColor=0;
+  uint32_t frames=0;
+  void sampleAt(int x,int a,int b){probeX=x;upper=a;lower=b;}
+  void drawPixel(int16_t x,int16_t y,uint16_t c) override {
+    if(x==probeX){
+      if(y==upper) topColor=c;
+      if(y==lower) bottomColor=c;
+    }
+    if(x<0||y<0||x>=64||y>=32) return;
+    int xx=layout.x(x),yy=layout.y(y);
+    matrix->drawPixel(xx,yy,c);
+    if(layout.scale()==2){
+      matrix->drawPixel(xx+1,yy,c);
+      matrix->drawPixel(xx,yy+1,c);
+      matrix->drawPixel(xx+1,yy+1,c);
+    }
+  }
+  void showBuffer(){
+    matrix->showBuffer();
+    ++frames;
+  }
+};
+ClockPanel display;
 
 WiFiManager wifiManager;
 WebServer server(80);
@@ -392,7 +442,13 @@ void drawMatrixRainMode() {
     display.setTextColor(tetris.tetrisWHITE);
     display.setTextSize(2);
     display.setCursor(tx, ty);
+    int colonX=tx+12*t.indexOf(':')+4;
+    t.replace(':',' ');
     display.print(t);
+    display.sampleAt(colonX,ty+4,ty+10);
+    uint16_t ink=showColon?tetris.tetrisWHITE:tetris.tetrisBLACK;
+    display.fillRect(colonX,ty+4,3,3,ink);
+    display.fillRect(colonX,ty+10,3,3,ink);
     if (twelveHourFormat && lastDisplayedAmPm.length()) {
       display.fillRect(25, 22, 15, 9, tetris.tetrisBLACK);
       display.setTextSize(1);
@@ -908,9 +964,10 @@ void drawSplitFlapFace() {
   display.showBuffer();
 }
 ClockDrop dropFace;
-const uint16_t facePalette[]={0xff35,0xffff,0xf904,0x07e4,0x24ff,0xffe0,0xfc40,0x07ff,0xb21f,0x9fe0};
-const char *const faceColors[]={"Warmweiss","Weiss","Rot","Gruen","Blau","Gelb","Orange","Tuerkis","Violett","Retro-Gruen"};
-uint8_t faceTint[4]={0,7,9,3};
+const uint16_t facePalette[]={0xff35,0xffff,0xf904,0x07e4,0x24ff,0xffe0,0xfc40,0x07ff,0xb21f,0x9de1,0x9ff9,0xffff};
+const char *const faceColors[]={"Warmweiss","Weiss","Rot","Gruen","Blau","Gelb","Orange","Tuerkis","Violett","Retro-Gruen","Mint (Vorlage)","Klassisch (mehrfarbig)"};
+uint8_t faceTint[4]={0,7,9,10};
+int tintCount(int index){return index==3?12:11;}
 
 // Mix RGB565 components independently so LCD ghost segments preserve hue.
 uint16_t clockMixColor(uint16_t a, uint16_t b, uint8_t amount) {
@@ -934,20 +991,24 @@ void drawExtraFace(){
     uint32_t now=millis();
     // Retro uses the exact block font and geometry of the supplied YAML;
     // the optional Tetris animation shows the same path in multiple colors.
-    dropFace.request(digits,forceRefresh,now,minFallPct);
+    dropFace.request(digits,now,minFallPct);
     dropFace.step(now);
     static const uint16_t blockColors[]={0x07ff,0xffe0,0xf81f,0x001f,0xfc40,0x07e0,0xf800};
     dropFace.render(now,[&](int x,int y,int ink,bool flash){
       int x0=max(x,0), y0=max(y,0), x1=min(x+ClockDrop::CELL,64), y1=min(y+ClockDrop::CELL,32);
       if(x0>=x1||y0>=y1) return;
-      uint16_t c=displayMode==MODE_TETRIS?blockColors[(ink-1)%7]:tint;
-      if(flash) c=displayMode==MODE_TETRIS?0xffff:tint;
-      display.fillRect(x0,y0,x1-x0,y1-y0,c);
+      bool colorful=displayMode==MODE_TETRIS || faceTint[3]==11;
+      uint16_t c=colorful?blockColors[ink-1]:tint;
+      if(flash) c=0xffff;
+      if(!flash && displayMode==MODE_RETRO)
+        display.retroCell(x,y,c,clockMixColor(0,c,115));
+      else display.fillRect(x0,y0,x1-x0,y1-y0,c);
     });
-    // Original Fallblock separator is steady, with 4x4 pixel dots.
-    uint16_t dot=clockMixColor(0,tint,191);
-    display.fillRect(30,8,4,4,dot);
-    display.fillRect(30,20,4,4,dot);
+    if(showColon){
+      uint16_t dot=clockMixColor(0,tint,191);
+      display.fillRect(30,8,4,4,dot);
+      display.fillRect(30,20,4,4,dot);
+    }
     if(twelveHourFormat && lastDisplayedAmPm.length()){
       bool am=lastDisplayedAmPm[0]=='A';
       display.drawFastVLine(30,0,5,tint);
@@ -989,8 +1050,8 @@ void drawExtraFace(){
       else{display.fillRect(x,y+1,w,h-2,c);display.fillRect(x+1,y,1,h,c);}
     }
   }
-  if(showColon||displayMode!=MODE_CLASSIC){
-    uint16_t dot=clockMixColor(bg,fg,showColon?255:46);
+  if(showColon){
+    uint16_t dot=fg;
     display.fillRect(30,9,3,3,dot);display.fillRect(30,20,3,3,dot);
   }
   if(twelveHourFormat && lastDisplayedAmPm.length()){
@@ -1011,7 +1072,6 @@ void resetFaceState() {
   lastDisplayedTime = "";
   lastDisplayedAmPm = "";
   finishedAnimating = false;
-  showColon = true;
   marioTimeReady = false;
   marioInJump = false;
   marioFrame = 0;
@@ -1303,6 +1363,13 @@ void animationHandler()
     }
     return;
   }
+  // One complete blink per second, independent of MQTT and NTP polling.
+  showColon=(millis()/500UL)%2==0;
+  static const int8_t upper[]={10,4,0,8,11,10,9,9,9,8};
+  static const int8_t lower[]={18,9,0,15,19,19,20,20,20,20};
+  if(displayMode==MODE_TETRIS && dynamicFall) display.sampleAt(31,8,20);
+  else display.sampleAt(displayMode==MODE_TETRIS && twelveHourFormat?23:31,
+                        upper[displayMode],lower[displayMode]);
   animTick++;
   // Buchstaben (Intro, AM/PM) bewegen sich nur jeden 2. Takt = 100ms,
   // die Ziffern dafuer pixelweise in jedem Takt.
@@ -1467,12 +1534,14 @@ void checkWifiStatus() {
 // *********************************************************************
 void loadSettings() {
   preferences.begin("tetrisclock", true); // read-only
+  panelId=preferences.getUChar("panel",CLOCK_PANEL_DEFAULT);
+  if(panelId>=panelCount) panelId=CLOCK_PANEL_DEFAULT;
   twelveHourFormat = preferences.getBool("h12", false);
   dynamicFall = preferences.getBool("dynFall",false);
   if(preferences.getBytesLength("faceTint")==sizeof(faceTint))
     preferences.getBytes("faceTint",faceTint,sizeof(faceTint));
-  for(auto &c:faceTint) if(c>=10) c=0;
-  forceRefresh = preferences.getBool("forceRefresh", true);
+  for(int d=0;d<4;d++) if(faceTint[d]>=tintCount(d)) faceTint[d]=0;
+  forceRefresh = preferences.getBool("forceRefresh", false);
   timezoneString = preferences.getString("tz", DEFAULT_TIMEZONE);
   displayMode = preferences.getInt("mode", MODE_TETRIS);
   if (displayMode < MODE_TETRIS || displayMode > MODE_RETRO) displayMode = MODE_TETRIS;
@@ -2997,9 +3066,9 @@ void handleRoot() {
   html += F("</fieldset>");
 
   html += F("<fieldset><legend>Animation</legend>");
-  html += F("<label><input type=\"checkbox\" name=\"forceRefresh\"");
+  html += F("<label><input type=\"checkbox\" name=\"forceRefresh\" onchange=\"quickSet('forceRefresh',this.checked?1:0)\"");
   if (forceRefresh) html += F(" checked");
-  html += F("> Jede Minute alle Ziffern neu aufbauen (statt nur geänderte)</label>");
+  html += F("> Alle Ziffern neu aufbauen (nur Tetris ohne dynamischen Fall)</label>");
   html += F("<label>Mindest-Fallgeschwindigkeit<br><select name=\"minFall\">");
   {
     const int opts[] = {100, 50, 33};
@@ -3015,7 +3084,7 @@ void handleRoot() {
     }
   }
   html += F("</select></label>");
-  html += F("<div style=\"font-size:0.85em;color:#999;\">Jede Ziffer bekommt zufällig ein Tempo zwischen normal und diesem Wert.</div>");
+  html += F("<div style=\"font-size:0.85em;color:#999;\">Bei Reihenabbau bewegen sich alle geänderten Ziffern gleichzeitig. 100 % ist am schnellsten.</div>");
   html += F("</fieldset>");
 
   html += F("<fieldset><legend>Anzeige</legend>");
@@ -3034,8 +3103,8 @@ void handleRoot() {
   if(dynamicFall) html += F(" checked");
   html += F("> Tetris mit dynamischem Fall und Reihenabbau</label>");
   for(int d=0;d<4;d++){
-    html += "<label>Farbe " + modeName(MODE_CLASSIC+d) + "<select name='tint"+String(d)+"'>";
-    for(int k=0;k<10;k++){
+    html += "<label>Farbe " + modeName(MODE_CLASSIC+d) + "<select name='tint"+String(d)+"' onchange=\"quickSet(this.name,this.value)\">";
+    for(int k=0;k<tintCount(d);k++){
       html += "<option value='"+String(k)+"'";
       if(faceTint[d]==k) html += F(" selected");
       html += ">"+String(faceColors[k])+"</option>";
@@ -3133,6 +3202,17 @@ void handleRoot() {
 
   html += F("<div style=\"margin:18px 0;text-align:center;\"><a style=\"color:#9cf;\" href=\"/update\">Firmware-Update</a></div>");
 
+  html += F("<fieldset><legend>HUB75-Display</legend><form method='post' action='/panel' "
+            "onsubmit=\"return confirm('Panelprofil speichern und Uhr neu starten?')\">"
+            "<label>Auflösung und Scan<select name='panel'>");
+  for(int i=0;i<panelCount;i++){
+    html+="<option value='"+String(i)+"'";
+    if(i==panelId) html+=F(" selected");
+    html+=">"+String(panels[i].width)+" × "+String(panels[i].height)+" · 1/"+String(panels[i].scan())+"</option>";
+  }
+  html+=F("</select></label><small>128 LEDs Breite = zwei Module nebeneinander. Für 1/32 ist E erforderlich.</small>"
+          "<button type='submit'>Panel übernehmen und neu starten</button></form></fieldset>");
+
   html += F("<fieldset><legend>WLAN</legend>");
   html += F("<form method=\"POST\" action=\"/wifireset\" onsubmit=\"return confirm('WLAN-Zugangsdaten wirklich löschen? Die Uhr startet danach das Setup-Portal (TetrisClock-Setup).');\">");
   html += F("<button class=\"danger\" type=\"submit\">WLAN-Zugangsdaten zurücksetzen</button>");
@@ -3212,7 +3292,7 @@ void handleSave() {
     String key="tint"+String(d);
     if(server.hasArg(key)){
       int k=server.arg(key).toInt();
-      if(k>=0 && k<10) faceTint[d]=k;
+      if(k>=0 && k<tintCount(d)) faceTint[d]=k;
     }
   }
   bool timezoneChanged = (newTz != timezoneString);
@@ -3288,6 +3368,19 @@ void handleQuickSet() {
     uint8_t b = (uint8_t)constrain(server.arg("brightness").toInt(), 10, 255);
     if (b != displayBrightness) { displayBrightness = b; changed = true; }
   }
+  for(int d=0;d<4;d++){
+    String key="tint"+String(d);
+    if(!server.hasArg(key)) continue;
+    int k=server.arg(key).toInt();
+    if(k>=0 && k<tintCount(d) && k!=faceTint[d]){
+      faceTint[d]=k;
+      changed=true;
+    }
+  }
+  if(server.hasArg("forceRefresh")){
+    bool v=server.arg("forceRefresh")=="1";
+    if(v!=forceRefresh){forceRefresh=v;changed=true;}
+  }
   if(server.hasArg("dynFall")){
     bool v=server.arg("dynFall")=="1";
     if(v!=dynamicFall){dynamicFall=v;resetFaceState();changed=true;}
@@ -3322,6 +3415,15 @@ void handleState() {
   j += ",\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0);
   j += ",\"mqttStatus\":\"" + String(mqttStatusText()) + "\"";
   j += ",\"mode\":\"" + modeName(displayMode) + "\"";
+  DISPLAY_LOCK();
+  uint16_t top=display.topColor, bottom=display.bottomColor;
+  uint32_t frame=display.frames;
+  bool lit=showColon;
+  DISPLAY_UNLOCK();
+  j += ",\"panel\":\""+String(panels[panelId].width)+"x"+String(panels[panelId].height)+"\"";
+  j += ",\"firmware\":\"" FW_SEMVER "\"";
+  j += String(",\"colonOn\":")+(lit?"true":"false");
+  j += ",\"dotTop\":"+String(top)+",\"dotBottom\":"+String(bottom)+",\"frame\":"+String(frame);
   j += String(",\"dynamicFall\":") + (dynamicFall?"true":"false");
   j += ",\"brightness\":" + String(displayBrightness);
   j += ",\"overlay\":\"" + overlayText + "\"";
@@ -3501,6 +3603,19 @@ void handleRestart() {
   ESP.restart();
 }
 
+void handlePanel(){
+  String value=server.arg("panel");
+  int id=value.toInt();
+  if(id<0 || id>=panelCount || value!=String(id)){
+    server.send(400,"text/plain","Ungueltiges Panelprofil");return;
+  }
+  if(id==panelId){server.sendHeader("Location","/");server.send(303);return;}
+  bool opened=preferences.begin("tetrisclock",false);
+  bool ok=opened && preferences.putUChar("panel",id)==1;
+  if(opened) preferences.end();
+  if(!ok){server.send(500,"text/plain","Speichern fehlgeschlagen");return;}
+  handleRestart();
+}
 void handleWifiReset() {
   String html = F("<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\">"
                    "<title>WLAN zurückgesetzt</title>"
@@ -3520,6 +3635,7 @@ void setupWebServer() {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/vpn", HTTP_GET, handleVpnPage);
   server.on("/vpn/save", HTTP_POST, handleVpnSave);
+  server.on("/panel", HTTP_POST, handlePanel);
   server.on("/restart", HTTP_POST, handleRestart);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/wifireset", HTTP_POST, handleWifiReset);
@@ -3561,7 +3677,7 @@ void setup() {
 
   // ---- Display ----
   Serial.println("Vor display.begin()");
-  display.begin(16, SPI_BUS_CLK, 13, SPI_BUS_MISO, SPI_BUS_SS); // Konfig 3: MOSI=13
+  display.begin();
   display.setBrightness(displayBrightness);
   currentBrightness = displayBrightness;
   display.clearDisplay();
@@ -3861,7 +3977,6 @@ void loop() {
     if (!suppressAnimation) {
       DISPLAY_LOCK();
       setMatrixTime();      // aktualisiert nur bei geaenderter Uhrzeit
-      showColon = !showColon;
       DISPLAY_UNLOCK();
     }
     oneSecondLoopDue = now + 1000;

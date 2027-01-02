@@ -1,4 +1,4 @@
-# TetrisClock 3.0.1 – Aufbau und Bedienung
+# TetrisClock 3.0.2 – Aufbau und Bedienung
 
 [Projektübersicht](README.md) · [Firmware](TetrisClock.ino)
 
@@ -15,14 +15,14 @@ Der Sketch ist für einen ESP32 mit einer 64 × 32 RGB-Matrix im 1/16-Scan ausge
 | MOSI | 13 |
 | CLK | SPI_BUS_CLK aus der verwendeten PxMatrix-Konfiguration |
 
-Die Tabelle zeigt die Softwarebelegung. Für die Verbindungen der RGB-Datenleitungen ist zusätzlich der [PxMatrix-Schaltplan](https://github.com/2dom/PxMatrix) für das verwendete Panel erforderlich. Prüfe insbesondere den effektiven CLK-Pin auf Doppelbelegung. Für abweichende Panels müssen gegebenenfalls die Konstruktorparameter und display.begin angepasst werden.
+Die Tabelle zeigt die Softwarebelegung. Für die Verbindungen der RGB-Datenleitungen ist zusätzlich der [PxMatrix-Schaltplan](https://github.com/2dom/PxMatrix) für das verwendete Panel erforderlich. Prüfe insbesondere den effektiven CLK-Pin auf Doppelbelegung. Das Panelprofil lässt sich im Webmenü auswählen.
 
 ## 2. Firmware installieren
 
 1. Auf GitHub **Code → Download ZIP** wählen. Das Archiv entpacken und den Ordner mit der INO-Datei in **TetrisClock** umbenennen.
 2. In der Arduino IDE über die Boardverwaltung **esp32 von Espressif Systems 2.0.17** installieren. Diese Version nennt der Sketch als Entwicklungsbasis.
 3. Über die Bibliotheksverwaltung PxMatrix, Adafruit GFX, ezTime, WiFiManager von tzapu, MQTT von 256dpi und WireGuard-ESP32-Arduino 0.1.5 von ciniml installieren. Auch bei deaktiviertem VPN wird die WireGuard-Bibliothek zum Kompilieren benötigt.
-4. TetrisClock.ino öffnen. TetrisMatrixDraw.cpp, TetrisMatrixDraw.h, TetrisLetters.h, ClockDrop.h und TetrisNumbers.h müssen daneben liegen. Die mitgelieferte Variante ordnet benachbarten Steinen unterschiedliche Farben zu.
+4. TetrisClock.ino öffnen. TetrisMatrixDraw.cpp, TetrisMatrixDraw.h, TetrisLetters.h, ClockDrop.h, ClockPlans.h, PanelLayout.h und TetrisNumbers.h müssen daneben liegen. Die mitgelieferte Variante ordnet benachbarten Steinen unterschiedliche Farben zu.
 5. Board und USB-Port wählen. Für spätere Funkupdates eine Partitionierung mit zwei ausreichend großen App-Partitionen verwenden. Erst **Überprüfen**, danach **Hochladen**. Für Startmeldungen den seriellen Monitor auf 115200 Baud stellen.
 
 ## 3. WLAN und Zeit einrichten
@@ -35,7 +35,7 @@ Nach der Einrichtung im Heimnetz [tetrisuhr.local](http://tetrisuhr.local/) öff
 
 Im Webmenü einen Modus auswählen und speichern. Zur Auswahl stehen **Tetris**, **Mario**, **Matrix-Regen**, **Space Invaders**, **Nixie**, **Split-Flap**, **Klassisch**, **LCD negativ**, **LCD positiv** und **Retro-Fallblock**. Für Tetris lassen sich die Mindestfallgeschwindigkeit und der vollständige Neuaufbau aller Ziffern pro Minute einstellen.
 
-Unter **Anzeige** schaltet **Tetris mit dynamischem Fall und Reihenabbau** zwischen der bisherigen Animation (Standard) und einem mehrfarbigen Blockraster um. Derselbe Schalter ist über MQTT Discovery verfügbar. Retro-Fallblock verwendet diese neue Bewegung immer und zeichnet einfarbige, fugenlos aneinanderliegende 2×2-Pixel-Blöcke in der originalen 3×5-Blockschrift (je Ziffer 12×20 LEDs). Die Steine füllen störende Reihen auf, löschen sie und bauen die neue Ziffer von unten her auf. Bei mehreren Änderungen beschleunigt die Uhr. Der vollständige Neuaufbau startet bei jedem Minutenwechsel mit leeren Feldern.
+Unter **Anzeige** schaltet **Tetris mit dynamischem Fall und Reihenabbau** zwischen der bisherigen Animation (Standard) und einem mehrfarbigen Blockraster um. Derselbe Schalter ist über MQTT Discovery verfügbar. Retro verwendet den Reihenabbau immer. Die Option für den vollständigen Neuaufbau gilt ausschließlich für Tetris ohne dynamischen Fall.
 
 **Klassisch** zeigt helle Segmente auf Schwarz. **LCD negativ** zeigt zusätzlich schwache inaktive Segmente. **LCD positiv** stellt dunkle Ziffern auf farbigem Grund dar. Für jede der vier neuen Ansichten im Webmenü eine der zehn Farben wählen und speichern. Im 12-Stunden-Format steht A oder P über dem Doppelpunkt.
 
@@ -125,13 +125,28 @@ Die Weboberfläche und die Updatefunktionen sind für ein vertrauenswürdiges Ne
 | Uhr im Browser nicht erreichbar | IP-Adresse im Router prüfen, bei mehreren Uhren die IP direkt verwenden. |
 | Uhrzeit falsch | WLAN, DNS, NTP und Zeitzone kontrollieren. |
 | Panel dunkel oder verschobene Zeilen | Versorgung, gemeinsame Masse, Eingangsseite, Scanrate und Pinbelegung prüfen. |
-| Kompilierung scheitert | Core-Version, WireGuard-Version, MQTT-Bibliothek von 256dpi und die fünf lokalen Dateien prüfen. |
+| Kompilierung scheitert | Core-Version, WireGuard-Version, MQTT-Bibliothek von 256dpi und die sieben lokalen Dateien prüfen. |
 | Keine MQTT-Entitäten | Broker, Berechtigungen und eindeutiges Basistopic prüfen, dann Discovery erneut senden. |
 | Laufschrift erscheint doppelt | Nach scroll/text/set kein zusätzliches scroll/show senden. |
 | WLAN gewechselt | Falls noch erreichbar, WLAN-Zugangsdaten über das Webmenü zurücksetzen und das Setup wiederholen. |
 
 Diese Anleitung beschreibt die Konfiguration des veröffentlichten Quellcodes. Eine geprüfte Stückliste oder ein vollständiger Verdrahtungsplan für ein bestimmtes Panel liegt nicht bei.
 
-### Retro-Fallblock (3.0.1)
+### Panelprofil und Retro-Fallblock · 3.0.2
 
-Die Vorlage ist die von Kai Tholen im Home-Assistant-Forum vorgestellte Wanduhr (bereitgestellte YAML `wanduhr-alle-designs8.yaml`). Die Optik entspricht der auf 64 × 32 Pixel halbierten Vorlagengeometrie: 3 × 5 Blockziffern (12 × 20 LEDs), zusammenhängende helle Flächen, ein ruhiger 4 × 4 Pixel großer Doppelpunkt und seitliche, kollisionsgeprüfte Fallwege. Sieben Tetromino-Typen und kleinere Füllformen werden über die einzelnen Bahnen gesteuert. Die 4 × 4 Pixel großen Zellen der 128 × 64-Vorlage werden auf 2 × 2 reduziert; dadurch entfällt die dunklere Innenfläche. Große Minutenwechsel werden beschleunigt.
+Unter **HUB75-Display** das Profil passend zur Hardware wählen. Die Uhr speichert es und startet neu. Die Panelgröße wird nicht automatisch erkannt. Alle zehn Ansichten, Overlays und Menühinweise verwenden denselben logischen Bildbereich von 64 × 32 Pixeln.
+
+| Auflösung | Module nebeneinander | Scan | Darstellung |
+|---|---|---|---|
+| 64 × 32 | 1 | 1/16 | Standard, bildfüllend |
+| 64 × 64 | 1 | 1/32 | mittig, oben und unten je 16 LEDs frei |
+| 128 × 32 | 2 | 1/16 | mittig, links und rechts je 32 LEDs frei |
+| 128 × 64 | 2 | 1/32 | doppelte Größe, bildfüllend |
+
+Vorausgesetzt sind horizontal verkettete 64 Pixel breite Module mit binärer Zeilenansteuerung. Für 1/32 muss auch E angeschlossen sein. Das Profil muss zum Scanverfahren passen. Die zusätzlichen Profile wurden rechnerisch geprüft. Bildwiederholrate, Verkabelung und Farbwiedergabe am jeweiligen Modul bitte am eigenen Aufbau prüfen.
+
+Die Blockschrift folgt der Wanduhr von Kai Tholen aus dem Home-Assistant-Forum (wanduhr-alle-designs8.yaml). **Farbe Retro-Fallblock → Mint (Vorlage)** zeigt die monochrome Variante. **Klassisch (mehrfarbig)** färbt die Steine nach Form. Auf 128 × 64 leuchtet der Rand jeder 4 × 4-Zelle heller als die vier inneren LEDs. Bei 2 × 2 übernimmt eine abgedunkelte LED diesen Effekt. Die Farbauswahl wird beim Wechsel direkt gespeichert.
+
+Beim Minutenwechsel arbeiten nur geänderte Ziffern und beginnen gleichzeitig. Die Fallwege sind auf den Bereich der jeweiligen Ziffer begrenzt. Jeder Stein hat vier Zellen. Vollständige Reihenpaare blitzen kurz auf und die darüberliegenden Zellen rücken nach. Die Uhr behält passende Teile, soweit die Fallwege es erlauben. Die beiden Punkte blinken gemeinsam im Sekundentakt.
+
+**Tests** · Im Projektverzeichnis erzeugt `python3 tests/plans.py` mit Python 3.10 oder neuer die vorberechneten Übergänge. `g++ -std=c++11 -O2 tests/drop.cpp -o /tmp/drop && /tmp/drop` prüft die Übergänge und beide Zeitformate. `g++ -std=c++11 tests/panels.cpp -o /tmp/panels && /tmp/panels` prüft die Geometrie. Unter `/api/state` liefern dotTop und dotBottom die gezeichneten RGB565-Werte an den beiden Punkten.

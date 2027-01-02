@@ -1,6 +1,6 @@
-# TetrisClock 3.0.1
+# TetrisClock 3.0.2
 
-ESP32-Uhr für eine 64 × 32 LED-Matrix mit zehn Ansichten – Tetris, Mario, Matrix-Regen, Space Invaders, Nixie, Split-Flap, Klassisch, LCD negativ, LCD positiv und Retro-Fallblock.
+ESP32-Uhr für HUB75-Panels von 64 × 32 bis 128 × 64 LEDs mit zehn Ansichten – Tetris, Mario, Matrix-Regen, Space Invaders, Nixie, Split-Flap, Klassisch, LCD negativ, LCD positiv und Retro-Fallblock.
 
 Unter **Anzeige** lässt sich für Tetris der dynamische Fall mit Reihenabbau einschalten. Die bisherige Animation bleibt voreingestellt. Für die vier neuen Ansichten lässt sich jeweils eine eigene Farbe speichern.
 
@@ -24,7 +24,7 @@ Der Sketch ist für einen **ESP32 und eine RGB-Matrix mit 64 × 32 LEDs und 1/16
 
 Das Beispielpanel ist mit 5 V / 2,5 A angegeben. Das 5-A-Netzteil bietet Reserve. Das Panel über den separaten VH4-Stromanschluss versorgen, den ESP32 über USB. Die Masse beider Geräte verbinden. Für den Panelstrom ausreichend belastbare Leitungen und Steckverbinder verwenden. Den Strom für das Panel weder über den ESP32 noch über dünne Signaljumper führen. Vor dem Einschalten Polung und Spannung prüfen.
 
-### Verdrahtung für Firmware 3.0.1
+### Verdrahtung für Firmware 3.0.2
 
 Im ausgeschalteten Zustand verkabeln. Die folgenden Tabellen gelten für ein HUB75-Panel mit **R1 links oben am Eingang** und der üblichen ESP32-Konfiguration von [PxMatrix](https://github.com/2dom/PxMatrix#readme). Maßgeblich ist die Beschriftung der Platine.
 
@@ -58,9 +58,9 @@ Falls die Anschlüsse mit R0 statt R1 beginnen, die [alternative Belegung von Px
 
 ## Einrichtung
 
-1. Über **Code → Download ZIP** das Projekt herunterladen, entpacken, den entpackten Ordner in **TetrisClock** umbenennen und TetrisClock.ino in der Arduino IDE öffnen. Die fünf lokalen Quelldateien einschließlich ClockDrop.h im selben Ordner belassen.
+1. Über **Code → Download ZIP** das Projekt herunterladen, entpacken, den entpackten Ordner in **TetrisClock** umbenennen und TetrisClock.ino in der Arduino IDE öffnen. Die sieben lokalen Quelldateien einschließlich ClockDrop.h, ClockPlans.h und PanelLayout.h im selben Ordner belassen.
 2. ESP32-Boardunterstützung (Arduino Core 2.0.17) sowie PxMatrix, Adafruit GFX, ezTime, WiFiManager, MQTT (256dpi) und WireGuard-ESP32-Arduino 0.1.5 (ciniml) installieren.
-3. Vor dem Flashen die Pinbelegung im Sketch mit dem eigenen Aufbau vergleichen. Die Konfiguration verwendet 1/16-Scan, LAT 22, OE 21, A–E 19/23/18/5/15 und MOSI 13.
+3. Vor dem Flashen die Pinbelegung im Sketch mit dem eigenen Aufbau vergleichen. Die Standardkonfiguration verwendet 1/16-Scan, LAT 22, OE 21, A–E 19/23/18/5/15 und MOSI 13.
 4. Beim ersten Start mit dem WLAN TetrisClock-Setup verbinden und das eigene WLAN konfigurieren. Anschließend die Uhr über ihre IP-Adresse oder http://tetrisuhr.local aufrufen.
 
 Die Verwaltungsoberfläche nur in einem vertrauenswürdigen Netzwerk verwenden. Für Fernzugriffe ist ein VPN vorgesehen.
@@ -73,6 +73,21 @@ Der Sketch baut auf der Tetris-Uhr von Brian Lough auf. Die lokalen TetrisMatrix
 
 Die [Dokumentation](ANLEITUNG.md) beschreibt den Aufbau, die Ersteinrichtung, die Bedienung und die Fehlersuche. Sie enthält eine MQTT-Referenz und ein kopierbares Beispiel für Home Assistant.
 
-### Retro-Fallblock (3.0.1)
+### Panelprofil und Retro-Fallblock · 3.0.2
 
-Die Vorlage ist die von Kai Tholen im Home-Assistant-Forum vorgestellte Wanduhr (bereitgestellte YAML `wanduhr-alle-designs8.yaml`). Die Optik entspricht der auf 64 × 32 Pixel halbierten Vorlagengeometrie: 3 × 5 Blockziffern (12 × 20 LEDs), zusammenhängende helle Flächen, ein ruhiger 4 × 4 Pixel großer Doppelpunkt und seitliche, kollisionsgeprüfte Fallwege. Sieben Tetromino-Typen und kleinere Füllformen werden über die einzelnen Bahnen gesteuert. Die 4 × 4 Pixel großen Zellen der 128 × 64-Vorlage werden auf 2 × 2 reduziert; dadurch entfällt die dunklere Innenfläche. Große Minutenwechsel werden beschleunigt.
+Unter **HUB75-Display** das Profil passend zur Hardware wählen. Die Uhr speichert es und startet neu. Die Panelgröße wird nicht automatisch erkannt. Alle zehn Ansichten, Overlays und Menühinweise verwenden denselben logischen Bildbereich von 64 × 32 Pixeln.
+
+| Auflösung | Module nebeneinander | Scan | Darstellung |
+|---|---|---|---|
+| 64 × 32 | 1 | 1/16 | Standard, bildfüllend |
+| 64 × 64 | 1 | 1/32 | mittig, oben und unten je 16 LEDs frei |
+| 128 × 32 | 2 | 1/16 | mittig, links und rechts je 32 LEDs frei |
+| 128 × 64 | 2 | 1/32 | doppelte Größe, bildfüllend |
+
+Vorausgesetzt sind horizontal verkettete 64 Pixel breite Module mit binärer Zeilenansteuerung. Für 1/32 muss auch E angeschlossen sein. Das Profil muss zum Scanverfahren passen. Die zusätzlichen Profile wurden rechnerisch geprüft. Bildwiederholrate, Verkabelung und Farbwiedergabe am jeweiligen Modul bitte am eigenen Aufbau prüfen.
+
+Die Blockschrift folgt der Wanduhr von Kai Tholen aus dem Home-Assistant-Forum (wanduhr-alle-designs8.yaml). **Farbe Retro-Fallblock → Mint (Vorlage)** zeigt die monochrome Variante. **Klassisch (mehrfarbig)** färbt die Steine nach Form. Auf 128 × 64 leuchtet der Rand jeder 4 × 4-Zelle heller als die vier inneren LEDs. Bei 2 × 2 übernimmt eine abgedunkelte LED diesen Effekt. Die Farbauswahl wird beim Wechsel direkt gespeichert.
+
+Beim Minutenwechsel arbeiten nur geänderte Ziffern und beginnen gleichzeitig. Die Fallwege sind auf den Bereich der jeweiligen Ziffer begrenzt. Jeder Stein hat vier Zellen. Vollständige Reihenpaare blitzen kurz auf und die darüberliegenden Zellen rücken nach. Die Uhr behält passende Teile, soweit die Fallwege es erlauben. Die beiden Punkte blinken gemeinsam im Sekundentakt.
+
+**Tests** · Im Projektverzeichnis erzeugt `python3 tests/plans.py` mit Python 3.10 oder neuer die vorberechneten Übergänge. `g++ -std=c++11 -O2 tests/drop.cpp -o /tmp/drop && /tmp/drop` prüft die Übergänge und beide Zeitformate. `g++ -std=c++11 tests/panels.cpp -o /tmp/panels && /tmp/panels` prüft die Geometrie. Unter `/api/state` liefern dotTop und dotBottom die gezeichneten RGB565-Werte an den beiden Punkten.

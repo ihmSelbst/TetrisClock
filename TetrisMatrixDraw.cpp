@@ -581,7 +581,7 @@ void TetrisMatrixDraw::setNumState(int index, int value, int x_shift)
         this->numstates[index].fallindex = 0;
         this->numstates[index].blockindex = 0;
 
-        // Randomise per-block color, start delay and fall speed for this
+        // Randomise per-block color and fall speed for this
         // instance of the digit, so that e.g. both zeroes in "00:00" don't
         // look identical - without touching the build order itself (that
         // has to stay bottom-up / sequential, or blocks visually pass
@@ -594,8 +594,8 @@ void TetrisMatrixDraw::setNumState(int index, int value, int x_shift)
             this->numstates[index].blockColorIdx[i] = random(0, 8);
           }
 
-          // Stagger when this digit instance starts falling (0-7 ticks).
-          this->numstates[index].startDelay = random(0, 16);
+          // Start changed digits in the same frame.
+          this->numstates[index].startDelay = 0;
 
           // Slightly randomise fall speed: mostly normal, sometimes slower.
           int maxF = (this->maxSlowFactor < 1) ? 1 : this->maxSlowFactor;
